@@ -33,7 +33,6 @@
             overflow: hidden;
         }
 
-        /* アプリ全体のレイアウト */
         .app-container {
             display: flex;
             width: 100%;
@@ -105,6 +104,7 @@
             margin-bottom: 8px;
             transition: background-color 0.2s;
             position: relative;
+            border: 1px solid transparent;
         }
 
         .note-item:hover {
@@ -113,7 +113,7 @@
 
         .note-item.active {
             background-color: var(--primary-light);
-            border-left: 4px solid var(--primary-color);
+            border-color: var(--primary-color);
         }
 
         .note-item-title {
@@ -123,7 +123,7 @@
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
-            padding-right: 20px;
+            padding-right: 25px;
         }
 
         .note-item-date {
@@ -198,11 +198,6 @@
             border-color: #bbb;
         }
 
-        .editor-btn.active {
-            background-color: var(--primary-light);
-            border-color: var(--primary-color);
-        }
-
         /* エディタ本体 */
         .editor-container {
             flex: 1;
@@ -216,6 +211,7 @@
         .note-date-display {
             font-size: 0.85rem;
             color: var(--text-muted);
+            min-height: 1.2rem;
         }
 
         .note-title-input {
@@ -228,7 +224,8 @@
             border-bottom: 2px solid var(--bg-color);
         }
 
-        .note-title-input::placeholder {
+        .note-title-input:disabled {
+            background: transparent;
             color: #ccc;
         }
 
@@ -240,18 +237,15 @@
             min-height: 200px;
         }
 
-        .note-body-editor[data-placeholder]:empty:before {
+        /* プレースホルダーのCSS修正 */
+        .note-body-editor:empty:before {
             content: attr(data-placeholder);
             color: #ccc;
+            pointer-events: none;
+            display: block;
         }
 
-        /* リッチテキスト用の簡易装飾スタイル */
-        mark {
-            background-color: #fff3b0;
-            padding: 0 2px;
-        }
-
-        /* レスポンシブ対応 (スマートフォン向け) */
+        /* レスポンシブ対応 */
         @media (max-width: 768px) {
             .sidebar {
                 position: absolute;
@@ -278,22 +272,6 @@
                 font-size: 1.5rem;
             }
         }
-
-        /* 空の状態の表示 */
-        .empty-state {
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-            align-items: center;
-            height: 100%;
-            color: var(--text-muted);
-            text-align: center;
-            gap: 15px;
-        }
-
-        .empty-state button {
-            margin-top: 10px;
-        }
     </style>
 </head>
 <body>
@@ -302,10 +280,9 @@
         <aside class="sidebar" id="sidebar">
             <div class="sidebar-header">
                 <h1>Yellow Note</h1>
-                <button class="new-btn" id="new-note-btn">+ 新規</button>
+                <button class="new-btn" id="new-note-btn">+ 新規メモ</button>
             </div>
-            <div class="note-list" id="note-list">
-                </div>
+            <div class="note-list" id="note-list"></div>
         </aside>
 
         <main class="main-content">
@@ -319,10 +296,10 @@
                 <button class="editor-btn" data-cmd="insertUnorderedList" title="箇条書き">• リスト</button>
             </div>
 
-            <div class="editor-container" id="editor-container">
+            <div class="editor-container">
                 <div id="note-date" class="note-date-display"></div>
                 <input type="text" id="note-title" class="note-title-input" placeholder="タイトルを入力..." disabled>
-                <div id="note-body" class="note-body-editor" contenteditable="false" data-placeholder="ここに文字を入力（太字や下線も使えます）..."></div>
+                <div id="note-body" class="note-body-editor" contenteditable="false" data-placeholder="ここをタップ、または新規メモを作成して入力してください..."></div>
             </div>
         </main>
     </div>
@@ -347,7 +324,7 @@
                     body: '',
                     updatedAt: this.formatDate(now)
                 };
-                this.notes.unshift(newNote); // 先頭に追加
+                this.notes.unshift(newNote);
                 this.save();
                 return newNote;
             }
@@ -358,8 +335,7 @@
                     note.title = title;
                     note.body = body;
                     note.updatedAt = this.formatDate(new Date());
-                    // 更新されたノートをリストの先頭に移動
-                    this.notes = [note, ...this.notes.filter(n => n.id !== id)];
+                    // 最新順にソートしたい場合はここで並び替え
                     this.save();
                 }
             }
@@ -386,10 +362,9 @@
             }
         }
 
-        // --- UI制御 ---
+        // --- UIロジック ---
         const mgr = new NoteManager();
         
-        // DOM要素の取得
         const elNoteList = document.getElementById('note-list');
         const elNewBtn = document.getElementById('new-note-btn');
         const elTitle = document.getElementById('note-title');
@@ -397,18 +372,18 @@
         const elDate = document.getElementById('note-date');
         const elSidebar = document.getElementById('sidebar');
         const elMenuToggle = document.getElementById('menu-toggle');
-        const elEditorContainer = document.getElementById('editor-container');
 
-        // アプリ初期化
         function init() {
             renderNoteList();
+            
+            // 初回起動時、すでにメモがあれば1件目を選択、なければ新規作成を促す
             if (mgr.notes.length > 0) {
                 selectNote(mgr.notes[0].id);
             } else {
                 showEmptyState();
             }
 
-            // リッチテキストコマンドの設定
+            // 装飾ボタンのイベント割り当て
             document.querySelectorAll('.toolbar .editor-btn[data-cmd]').forEach(btn => {
                 btn.addEventListener('click', (e) => {
                     e.preventDefault();
@@ -416,23 +391,19 @@
                     
                     const cmd = btn.getAttribute('data-cmd');
                     const val = btn.getAttribute('data-value') || null;
-                    
-                    // 背景色のトグル擬似処理（すでにマークされている場合は消去）
-                    if (cmd === 'hiliteColor' && document.queryCommandValue('hiliteColor') === 'rgb(255, 243, 176)') {
-                        document.execCommand('hiliteColor', false, 'transparent');
-                    } else {
-                        document.execCommand(cmd, false, val);
-                    }
-                    
-                    // 入力内容を即時保存
+                    document.execCommand(cmd, false, val);
                     saveCurrentInput();
                 });
             });
         }
 
-        // ノート一覧の描画
         function renderNoteList() {
             elNoteList.innerHTML = '';
+            if (mgr.notes.length === 0) {
+                elNoteList.innerHTML = '<div style="color:var(--text-muted); padding:20px; text-align:center; font-size:0.9rem;">メモがありません</div>';
+                return;
+            }
+
             mgr.notes.forEach(note => {
                 const item = document.createElement('div');
                 item.className = `note-item ${note.id === mgr.currentNoteId ? 'active' : ''}`;
@@ -446,15 +417,12 @@
                     <button class="delete-btn" title="削除">×</button>
                 `;
 
-                // クリックでノートを選択
                 item.addEventListener('click', (e) => {
                     if (e.target.classList.contains('delete-btn')) return;
                     selectNote(note.id);
-                    // スマホ時は一覧を閉じる
                     elSidebar.classList.remove('open');
                 });
 
-                // 削除ボタン
                 item.querySelector('.delete-btn').addEventListener('click', (e) => {
                     e.stopPropagation();
                     if (confirm('このメモを削除してもよろしいですか？')) {
@@ -472,29 +440,26 @@
             });
         }
 
-        // ノートの選択表示
         function selectNote(id) {
             mgr.currentNoteId = id;
             const note = mgr.getNote(id);
-            
             if (!note) return;
 
-            // 編集エリアのロックを解除
+            // 入力可能にする
             elTitle.disabled = false;
             elBody.setAttribute('contenteditable', 'true');
 
-            // データのセット
+            // データをセット
             elTitle.value = note.title;
             elBody.innerHTML = note.body;
             elDate.textContent = `最終更新: ${note.updatedAt}`;
 
-            // リストのアクティブ状態を更新
+            // リストの選択表示更新
             document.querySelectorAll('.note-item').forEach(item => {
                 item.classList.toggle('active', item.getAttribute('data-id') === id);
             });
         }
 
-        // 編集中の内容を保存
         function saveCurrentInput() {
             if (!mgr.currentNoteId) return;
             
@@ -503,18 +468,58 @@
             
             mgr.updateNote(mgr.currentNoteId, title, body);
             
-            // 日付表示の更新
             const note = mgr.getNote(mgr.currentNoteId);
             elDate.textContent = `最終更新: ${note.updatedAt}`;
             
-            // 左側リストのタイトル・日付表示を同期（再描画するとフォーカスが外れるため部分更新）
+            // リスト表示を部分更新（フォーカス外れ対策）
             const activeItem = document.querySelector(`.note-item[data-id="${mgr.currentNoteId}"]`);
             if (activeItem) {
                 activeItem.querySelector('.note-item-title').textContent = title.trim() === '' ? '無題のメモ' : title;
                 activeItem.querySelector('.note-item-date').textContent = note.updatedAt;
-                
-                // 動いた結果トップに移動させるためにリストの順序を整理
-                if (elNoteList.firstChild !== activeItem) {
-                    elNoteList.insertBefore(activeItem, elNoteList.firstChild);
+            }
+        }
+
+        function showEmptyState() {
+            mgr.currentNoteId = null;
+            elTitle.value = '';
+            elBody.innerHTML = '';
+            elDate.textContent = '';
+            elTitle.disabled = true;
+            elBody.setAttribute('contenteditable', 'false');
+            renderNoteList();
+        }
+
+        function escapeHtml(str) {
+            return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        }
+
+        // --- イベントリッスン ---
+        elNewBtn.addEventListener('click', () => {
+            const newNote = mgr.createNote();
+            renderNoteList();
+            selectNote(newNote.id);
+            elTitle.focus();
+            elSidebar.classList.remove('open');
+        });
+
+        elTitle.addEventListener('input', saveCurrentInput);
+        elBody.addEventListener('input', saveCurrentInput);
+
+        // サイドバー開閉
+        elMenuToggle.addEventListener('click', () => {
+            elSidebar.classList.toggle('open');
+        });
+
+        // 画面外クリックでサイドバーを閉じる（スマホ用）
+        document.addEventListener('click', (e) => {
+            if (window.innerWidth <= 768) {
+                if (!elSidebar.contains(e.target) && !elMenuToggle.contains(e.target) && elSidebar.classList.contains('open')) {
+                    elSidebar.classList.remove('open');
                 }
             }
+        });
+
+        window.addEventListener('DOMContentLoaded', init);
+    </script>
+</body>
+</html>
